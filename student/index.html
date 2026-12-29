@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Attendance / しゅっけつ</title>
+<style>
+
+:root {
+  color-scheme: light;
+  --app-cream: #F8F4F1; --app-white: #FFFFFF; --app-brown-900: #301D10; --app-brown-500: #625348;
+  --app-terracotta: #A34A21; --app-sienna: #7C492F; --app-blush: #F2E5E4; --app-teal: #417586;
+  --app-green: #3F7652; --app-darkred: #8B0000;
+  --color-bg: var(--app-cream); --color-surface: var(--app-white); --color-surface-soft: var(--app-blush);
+  --color-text: var(--app-brown-900); --color-text-muted: var(--app-brown-500); --color-heading: var(--app-terracotta);
+  --color-primary: var(--app-terracotta); --color-link: var(--app-sienna); --color-yes: var(--app-green);
+  --color-no: var(--app-teal); --color-error: var(--app-darkred);
+  --color-line-input: rgba(48, 29, 16, 0.6); --color-field: rgba(198, 190, 185, 0.5);
+  --font-body: "Avenir Next", Avenir, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, "Noto Sans JP", sans-serif;
+  --font-heading: "Cormorant Garamond", Georgia, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, "Noto Sans JP", serif;
+  --text-s: 0.875rem; --text-m: 1rem; --text-l: 1.25rem; --leading: 1.8; --leading-tight: 1.4; --ruby-size: 0.6em;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+  --radius-pill: 100px; --border-w: 1px; --border-w-select: 2px; --border-w-mark: 3px; --tap-min: 48px; --width-phone: 420px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); font: var(--text-m)/var(--leading) var(--font-body); }
+#wrap { max-width: var(--width-phone); margin: 0 auto; }
+rt { font-size: var(--ruby-size); line-height: 1; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--color-link); outline-offset: 2px; }
+header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.logo { background: var(--color-surface); padding: var(--space-1) var(--space-2); }
+.logo img { display: block; height: 40px; }
+h1 { flex: 1; margin: 0; font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); color: var(--color-heading); }
+#lang { min-height: var(--tap-min); padding: 0 var(--space-3); font: inherit; font-size: var(--text-s); border: var(--border-w) solid var(--color-line-input); background: transparent; color: var(--color-text); white-space: nowrap; }
+main { padding: var(--space-2) var(--space-4) var(--space-6); }
+.notice { background: var(--color-surface-soft); padding: var(--space-3) var(--space-4); font-size: var(--text-s); margin: 0 0 var(--space-3); }
+.card { background: var(--color-surface); border-top: var(--border-w-mark) solid var(--color-primary); padding: var(--space-4); margin-bottom: var(--space-4); }
+.card p { margin: 0; }
+.when { color: var(--color-text-muted); font-size: var(--text-s); }
+.class-name { font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); }
+.comment { margin-top: var(--space-2) !important; white-space: pre-wrap; overflow-wrap: anywhere; }
+label.field { display: block; margin-bottom: var(--space-1); font-weight: bold; }
+input[type="text"] { width: 100%; min-height: var(--tap-min); font: inherit; color: inherit; padding: var(--space-2); background: var(--color-field); border: 0; border-bottom: var(--border-w) solid var(--color-line-input); border-radius: 0; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend { font-weight: bold; padding: 0; }
+.check { display: flex; gap: var(--space-3); align-items: center; min-height: var(--tap-min); padding: var(--space-2) var(--space-3); margin: var(--space-2) 0; background: var(--color-surface); border: var(--border-w-select) solid var(--color-line-input); overflow-wrap: anywhere; }
+.check:has(input:checked) { border-color: var(--color-primary); }
+.check input { accent-color: var(--color-primary); width: 20px; height: 20px; flex: none; }
+.who { margin-bottom: var(--space-4); }
+.others { font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); color: var(--color-heading); margin: var(--space-5) 0 0; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-4); }
+.choice { min-height: 64px; padding: var(--space-1); font: inherit; font-size: var(--text-l); font-weight: bold; border-radius: var(--radius-pill); border: var(--border-w-select) solid; background: var(--color-surface); }
+.choice.yes { color: var(--color-yes); border-color: var(--color-yes); }
+.choice.no { color: var(--color-no); border-color: var(--color-no); }
+.choice.yes[aria-pressed="true"] { background: var(--color-yes); color: var(--app-white); }
+.choice.no[aria-pressed="true"] { background: var(--color-no); color: var(--app-white); }
+.choice:disabled { opacity: 1; background: var(--color-field); border-color: transparent; color: var(--color-text-muted); }
+.link { min-height: var(--tap-min); padding: 0; font: inherit; font-size: var(--text-s); background: none; border: 0; color: var(--color-link); text-decoration: underline; }
+.hint { color: var(--color-text-muted); font-size: var(--text-s); margin: var(--space-2) 0; }
+#status:empty { display: none; }
+#status { background: var(--color-surface-soft); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-3); font-weight: bold; overflow-wrap: anywhere; }
+#status.error, .result.error { color: var(--color-error); }
+#status.in-card { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.result { margin-top: var(--space-3) !important; font-weight: bold; overflow-wrap: anywhere; }
+.state { text-align: center; padding: var(--space-6) 0; }
+.state h2 { font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); color: var(--color-heading); }
+.btn { display: block; width: 100%; min-height: var(--tap-min); font: inherit; font-weight: bold; border-radius: var(--radius-pill); border: var(--border-w) solid var(--color-primary); background: var(--color-primary); color: var(--color-bg); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+        <h1 id="title"></h1>
+    <button type="button" id="lang"></button>
+  </header>
+  <main>
+    <div id="status" role="status"></div>
+    <div id="app"></div>
+  </main>
+</div>
+<script src="config.js"></script>
+<script>
+'use strict';
+var T = {
+  title:     ['Attendance', '{出欠|しゅっけつ}'],
+  purpose:   ['We use your information to check attendance.', '{出欠|しゅっけつ}の{確認|かくにん}のために{使|つか}います。'],
+  deadline:  ['Please answer by Friday 4:00 PM.', '{金曜日|きんようび}の{午後|ごご}{4時|よじ}までに{答|こた}えてください。'],
+  loading:   ['Loading…', '{読|よ}み{込|こ}んでいます…'],
+  sending:   ['Sending…', '{送信|そうしん}しています…'],
+  nameQ:     ['Your name', 'あなたの{名前|なまえ}'],
+  nameHint:  ['Please use Katakana. Example: アンナ スミス. If you cannot, use the alphabet.', 'カタカナで{書|か}いてください。{例|れい}：アンナ スミス。むずかしいときは、アルファベットで{書|か}いてください。'],
+  whoQ:      ['Who is answering?', 'だれの{答|こた}えですか'],
+  nameIs:    ['Name: {n}', '{名前|なまえ}：{n}'],
+  back:      ['Back', 'もどる'],
+  others:    ['Other classes', 'ほかのクラス'],
+  othersHint: ['If you also join any of these classes, please answer here.', 'このクラスにも{参加|さんか}する{人|ひと}は、ここで{答|こた}えてください。'],
+  yes:       ['Attend', '{参加|さんか}する'],
+  no:        ['Absent', '{参加|さんか}しない'],
+  sent:      ['Sent. {n}: {a}', '{送信|そうしん}しました。{n}：{a}'],
+  mine:      ['You answered: {a}', '{前|まえ}の{答|こた}え：{a}'],
+  mineOf:    ['{n}: {a}', '{n}：{a}'],
+  change:    ['To change your answer, tap the other button.', '{答|こた}えを{直|なお}すときは、もう{一方|いっぽう}のボタンを{押|お}してください。'],
+  needName:  ['Please enter your name.', '{名前|なまえ}を{入|い}れてください。'],
+  needPick:  ['Please choose a name.', '{名前|なまえ}を{選|えら}んでください。'],
+  badName:   ['Please check your name.', '{名前|なまえ}を{確|たし}かめてください。'],
+  again:     ['Please enter your name again.', 'もう{一度|いちど}、{名前|なまえ}を{入|い}れてください。'],
+  contact:   ['Please contact the staff.', 'スタッフに{連絡|れんらく}してください。'],
+  failed:    ['Could not send. Please try again.', '{送信|そうしん}できませんでした。もう{一度|いちど}ためしてください。'],
+  loadFail:  ['Could not load. Please try again.', '{読|よ}み{込|こ}めませんでした。もう{一度|いちど}ためしてください。'],
+  retry:     ['Try again', 'もう{一度|いちど}'],
+  closed:    ['Answers are closed.', '{締|し}め{切|き}りました'],
+  closedAsk: ['To join or change, please contact your teacher or the staff.', '{参加|さんか}や{変更|へんこう}は、{先生|せんせい}かスタッフに{連絡|れんらく}してください。'],
+  ended:     ['This class has finished.', '{終了|しゅうりょう}しました'],
+  cancelled: ['No class. It is cancelled.', 'お{休|やす}みです'],
+  unknown:   ['This link does not work. Please open the newest link in your class group.', 'この URL は{使|つか}えません。クラスのグループの{新|あたら}しい URL を{開|ひら}いてください。']
+};
+var DAYS = [['Sun', '{日|にち}'], ['Mon', '{月|げつ}'], ['Tue', '{火|か}'], ['Wed', '{水|すい}'], ['Thu', '{木|もく}'], ['Fri', '{金|きん}'], ['Sat', '{土|ど}']];
+var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var ANSWER = { yes: '出席', no: '欠席' }; // 受け口に送る値
+var STATES = ['closed', 'ended', 'cancelled', 'unknown'];
+
+var KEY = 'attendance_device';
+var LANG_KEY = 'attendance_lang';
+var SENT_KEY = 'attendance_sent';
+var API = (window.ATTENDANCE_CONFIG || {}).apiUrl;
+
+var view = 'loading';   // loading / form / loadFail / closed / ended / cancelled / unknown
+var rounds = [];        // 受付中の授業（k・クラス名・授業日・コメント）。先頭が、開いた URL の授業。断られたら state が付く
+var device = '';        // 端末の合言葉
+var people = [];        // この端末に覚えさせた名前
+var selected = '';
+var adding = false;     // 名前を入れ直す（名簿にいないと断られたときなど）
+var typed = '';
+var sentBy = {};        // この端末から送った答え（名前と授業ごと。answerKey）。{ a: yes / no, d: 授業日 }。サーバーには聞かない
+var sending = false;
+var message = null;     // { key, error, name, answer, k }。k があれば、その授業のカードの中に出す
+var lang = 0;
+
+function quiet(f) { try { return f(); } catch (e) { return null; } }
+
+function cookiePath() { return location.pathname.replace(/[^\/]*$/, ''); }
+function readCookie() {
+  var m = document.cookie.match(new RegExp('(?:^|; )' + KEY + '=([^;]*)'));
+  return m ? quiet(function () { return decodeURIComponent(m[1]); }) : null;
+}
+function writeCookie(v) {
+  document.cookie = KEY + '=' + encodeURIComponent(v) + '; max-age=31536000; path=' + cookiePath() + '; SameSite=Lax' +
+    (location.protocol === 'https:' ? '; Secure' : '');
+}
+
+function idb(mode, work) {
+  return new Promise(function (resolve) {
+    var done = function (v) { resolve(v || null); };
+    setTimeout(done, 1000);
+    try {
+      var open = indexedDB.open(KEY, 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore('k'); };
+      open.onerror = function () { done(); };
+      open.onsuccess = function () {
+        try {
+          var req = work(open.result.transaction('k', mode).objectStore('k'));
+          req.onsuccess = function () { done(req.result); };
+          req.onerror = function () { done(); };
+        } catch (e) { done(); }
+      };
+    } catch (e) { done(); }
+  });
+}
+
+function saveDevice(v) {
+  if (!v) return;
+  quiet(function () { localStorage.setItem(KEY, v); });
+  writeCookie(v);
+  idb('readwrite', function (s) { return s.put(v, 'v'); });
+}
+
+async function loadDevice() {
+  var v = quiet(function () { return localStorage.getItem(KEY); }) || readCookie() ||
+    (await idb('readonly', function (s) { return s.get('v'); })) || '';
+  saveDevice(v); // 欠けた場所に書き足し、cookie の期限を延ばす
+  return v;
+}
+
+function loadSent() {
+  var saved = quiet(function () { return JSON.parse(localStorage.getItem(SENT_KEY)); }) || {};
+  var today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  var kept = {};
+  Object.keys(saved).forEach(function (key) { if (saved[key] && T[saved[key].a] && saved[key].d >= today) kept[key] = saved[key]; });
+  return kept;
+}
+function saveSent() { quiet(function () { localStorage.setItem(SENT_KEY, JSON.stringify(sentBy)); }); }
+
+async function call(body) {
+  var stop = new AbortController();
+  var timer = setTimeout(function () { stop.abort(); }, 30000);
+  try {
+    var res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 事前確認（プリフライト）を避ける
+      body: JSON.stringify(body),
+      signal: stop.signal
+    });
+    return await res.json();
+  } catch (e) {
+    return { ok: false, code: 'network' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function ruby(s) { return s.replace(/\{([^|}]+)\|([^}]+)\}/g, '<ruby>$1<rt>$2</rt></ruby>'); }
+function t(key) { return ruby(T[key][lang]); }
+function fill(key, values) {
+  return t(key).replace(/\{(n|a)\}/g, function (m, k) { return values[k]; });
+}
+
+function dateLabel(date) {
+  var p = date.split('-').map(Number);
+  var day = DAYS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()][lang];
+  return lang ? p[1] + '/' + p[2] + '（' + ruby(day) + '）' : day + ', ' + MONTHS[p[1] - 1] + ' ' + p[2];
+}
+
+function needsName() { return adding || !people.length; }
+function off() { return sending ? ' disabled' : ''; }
+
+function answerKey(name, k) { return k + '\n' + name; }
+
+function messageHtml() {
+  return fill(message.key, { n: esc(message.name || ''), a: message.answer ? t(message.answer) : '' });
+}
+
+function whoHtml() {
+  if (needsName()) {
+    return '<label class="field" for="name">' + t('nameQ') + '</label><p class="hint" id="name-hint">' + t('nameHint') + '</p>' +
+      '<input type="text" id="name" maxlength="50" autocomplete="off" aria-describedby="name-hint" value="' + esc(typed) + '"' + off() + '>' +
+      (people.length ? '<button type="button" class="link" data-do="back"' + off() + '>' + t('back') + '</button>' : '');
+  }
+  if (people.length === 1) return '<p>' + fill('nameIs', { n: '<b>' + esc(people[0]) + '</b>' }) + '</p>';
+  return '<fieldset><legend>' + t('whoQ') + '</legend>' + people.map(function (name, i) {
+    return '<label class="check"><input type="radio" name="who" value="' + i + '"' + (name === selected ? ' checked' : '') + off() + '><span>' + esc(name) + '</span></label>';
+  }).join('') + '</fieldset>';
+}
+
+function cardHtml(round, i) {
+  var h = '<div class="card"><p class="when">' + dateLabel(round.date) + '</p><p class="class-name" id="class' + i + '">' + esc(round.className) + '</p>' +
+    (round.comment ? '<p class="comment">' + esc(round.comment) + '</p>' : '');
+  if (round.state) return h + '<p class="result">' + t(round.state) + '</p></div>';
+  var sent = needsName() ? null : sentBy[answerKey(selected, round.k)];
+  var mine = sent ? sent.a : '';
+  h += '<div class="choices" role="group" aria-labelledby="class' + i + '">' + ['yes', 'no'].map(function (v) {
+    return '<button type="button" class="choice ' + v + '" data-answer="' + v + '" data-round="' + i + '" aria-pressed="' + (mine === v) + '"' +
+      off() + '>' + t(v) + '</button>';
+  }).join('') + '</div>';
+  if (message && message.k === round.k) h += '<p class="result' + (message.error ? ' error' : '') + '" aria-hidden="true">' + messageHtml() + '</p>';
+  else if (mine) h += '<p class="result">' + fill('mine', { a: t(mine) }) + '</p>';
+  if (mine) h += '<p class="hint">' + t('change') + '</p>';
+  return h + '</div>';
+}
+
+function formHtml() {
+  return '<p class="notice">' + t('purpose') + '<br>' + t('deadline') + '</p>' +
+    '<div class="who">' + whoHtml() + '</div>' + cardHtml(rounds[0], 0) +
+    (rounds.length > 1 ? '<h2 class="others">' + t('others') + '</h2><p class="hint">' + t('othersHint') + '</p>' : '') +
+    rounds.slice(1).map(function (r, i) { return cardHtml(r, i + 1); }).join('');
+}
+
+
+function sentHtml() {
+  var head = answerKey('', token());
+  return Object.keys(sentBy).filter(function (key) { return key.indexOf(head) === 0; }).map(function (key) {
+    return '<p>' + fill('mineOf', { n: esc(key.slice(head.length)), a: t(sentBy[key].a) }) + '</p>';
+  }).join('');
+}
+
+function render() {
+  document.documentElement.lang = lang ? 'ja' : 'en';
+  document.getElementById('title').innerHTML = t('title');
+  document.getElementById('lang').innerHTML = lang ? 'English' : ruby('{日本語|にほんご}');
+
+  var status = document.getElementById('status');
+  status.className = !message ? '' : message.k ? 'in-card' : message.error ? 'error' : '';
+  status.innerHTML = message ? messageHtml() : '';
+
+  var app = document.getElementById('app');
+  if (view === 'form') app.innerHTML = formHtml();
+  else if (view === 'loading') app.innerHTML = '<div class="state"><p>' + t('loading') + '</p></div>';
+  else if (view === 'loadFail') app.innerHTML = '<div class="state"><p>' + t('loadFail') + '</p><button type="button" class="btn" data-do="retry">' + t('retry') + '</button></div>';
+  else app.innerHTML = '<div class="state"><h2>' + t(view) + '</h2>' + (view === 'closed' ? sentHtml() + '<p>' + t('closedAsk') + '</p>' : '') + '</div>';
+}
+
+function say(key, error, extra) {
+  message = Object.assign({ key: key, error: !!error }, extra || {});
+}
+
+
+function refused(code, who, round) {
+  if (STATES.indexOf(code) >= 0) { round.state = code; say(code, true, { k: round.k }); return; }
+  if (code === 'device') { // その人を覚えていない：その人だけを外して、名前を入れ直してもらう
+    people = people.filter(function (n) { return n !== who; });
+    selected = '';
+    adding = true;
+    typed = who;
+    say('again', true);
+    return;
+  }
+  if (code === 'contact') { adding = true; typed = ''; say('contact', true); return; } // 名簿にいない人・却下した名前
+  if (code === 'tooMany') { say('contact', true, { k: round.k }); return; }
+  if (code === 'name') { say('badName', true); return; }
+  say('failed', true, { k: round.k });
+}
+
+async function send(choice, round) {
+  if (sending) return;
+  var newName = needsName() ? typed.trim() : '';
+  if (needsName() && !newName) { say('needName', true); render(); document.getElementById('name').focus(); return; }
+  if (!needsName() && !selected) { say('needPick', true); render(); window.scrollTo(0, 0); return; }
+
+  sending = true;
+  say('sending', false, { k: round.k });
+  render();
+
+  var res;
+  var who = selected;
+  if (newName) {
+    res = await call({ action: 'register', k: round.k, name: newName, device: device });
+    if (res.ok) {
+      if (res.device !== device) { people = []; device = res.device; saveDevice(device); }
+      if (people.indexOf(res.who) < 0) people.push(res.who);
+      selected = who = res.who;
+      adding = false;
+      typed = '';
+    }
+  }
+  if (!res || res.ok) {
+    res = await call({ action: 'answer', k: round.k, device: device, who: who, status: ANSWER[choice] });
+    if (res.ok) {
+      sentBy[answerKey(who, round.k)] = { a: choice, d: round.date };
+      saveSent();
+      say('sent', false, { name: who, answer: choice, k: round.k });
+    }
+  }
+  sending = false;
+  if (!res.ok) refused(res.code, who, round);
+  render();
+  if (!message.k) window.scrollTo(0, 0); // 名前の欄と案内は上にある
+}
+
+function token() { return new URLSearchParams(location.search).get('k') || ''; }
+
+async function load() {
+  view = 'loading';
+  message = null;
+  render();
+  if (!token()) { view = 'unknown'; render(); return; }
+  device = await loadDevice();
+  sentBy = loadSent();
+  var res = await call({ action: 'roundInfo', k: token(), device: device });
+  if (!res.ok) view = 'loadFail';
+  else if (res.state !== 'open') view = STATES.indexOf(res.state) >= 0 ? res.state : 'unknown';
+  else {
+    view = 'form';
+    rounds = res.rounds;
+    people = res.people || [];
+    selected = people.length === 1 ? people[0] : '';
+  }
+  render();
+}
+
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'lang') { lang = 1 - lang; quiet(function () { localStorage.setItem(LANG_KEY, String(lang)); }); render(); }
+  else if (b.dataset.answer) send(b.dataset.answer, rounds[Number(b.dataset.round)]);
+  else if (b.dataset.do === 'back') { adding = false; typed = ''; message = null; selected = people.length === 1 ? people[0] : ''; render(); }
+  else if (b.dataset.do === 'retry') load();
+});
+document.addEventListener('input', function (e) { if (e.target.id === 'name') typed = e.target.value; });
+document.addEventListener('change', function (e) {
+  if (e.target.name !== 'who') return;
+  selected = people[Number(e.target.value)];
+  message = null;
+  render();
+});
+
+lang = quiet(function () { return localStorage.getItem(LANG_KEY); }) === '1' ? 1 : 0;
+load();
+</script>
+</body>
+</html>
