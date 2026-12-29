@@ -37,6 +37,7 @@ h2 { font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); color: va
 #status:empty { display: none; }
 #status { position: sticky; top: 0; z-index: 1; background: var(--color-surface-soft); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-3); font-weight: bold; overflow-wrap: anywhere; }
 #status.error { color: var(--color-error); }
+#status.hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
 .tabs button { flex: 1; min-height: var(--tap-min); font: inherit; font-weight: bold; background: transparent; color: var(--color-text); border: 0; border-bottom: var(--border-w-mark) solid transparent; }
 .tabs button[aria-pressed="true"] { color: var(--color-primary); border-bottom-color: var(--color-primary); }
@@ -61,7 +62,6 @@ textarea { resize: vertical; }
 textarea[readonly] { background: var(--color-surface-soft); font-size: var(--text-s); margin-top: var(--space-3); }
 .btn { display: block; width: 100%; min-height: var(--tap-min); margin-top: var(--space-3); font: inherit; font-weight: bold; border-radius: var(--radius-pill); border: var(--border-w) solid var(--color-primary); background: var(--color-primary); color: var(--color-bg); }
 .btn.sub { background: transparent; color: var(--color-primary); }
-.btn.close { margin-top: var(--space-5); }
 .btn:disabled, .link:disabled { opacity: 0.5; }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-2); }
 .link { min-height: var(--tap-min); padding: 0; font: inherit; font-size: var(--text-s); background: none; border: 0; color: var(--color-link); text-decoration: underline; }
@@ -72,6 +72,22 @@ textarea[readonly] { background: var(--color-surface-soft); font-size: var(--tex
 .gather { margin-top: var(--space-2) !important; font-size: var(--text-s); overflow-wrap: anywhere; }
 .check-title { font-weight: bold; margin: var(--space-3) 0 var(--space-1); }
 .state { text-align: center; padding: var(--space-6) 0; }
+
+.spin { display: inline-block; width: 1em; height: 1em; margin-right: var(--space-2); border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -0.15em; animation: spin 0.8s linear infinite; }
+.bar { height: 1em; margin: 0.4em 0; background: var(--color-field); animation: pulse 1.4s ease-in-out infinite; }
+.bar.short { width: 40%; }
+.bar.pill { flex: 1; margin: 0; border-radius: var(--radius-pill); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: pulse 1.4s ease-in-out infinite; } }
+.skeleton .pair .bar { height: 56px; }
+.skeleton .tabs .bar { flex: 1; height: 1.4em; margin: 19px 0; }
+.skeleton .hint { display: flow-root; }
+.skeleton .bar.text { height: 240px; }
+.choice.yes.busy { background: var(--color-surface); color: var(--color-yes); border-color: var(--color-yes); }
+.choice.no.busy { background: var(--color-surface); color: var(--color-no); border-color: var(--color-no); }
+.choice.busy { font-size: var(--text-m); }
+.btn.busy, .link.busy { opacity: 1; }
 </style>
 </head>
 <body>
@@ -84,12 +100,15 @@ textarea[readonly] { background: var(--color-surface-soft); font-size: var(--tex
     <div id="app"></div>
   </main>
 </div>
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script async id="sdk" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
 'use strict';
 var CONFIG = window.ATTENDANCE_CONFIG || {};
 var COMMENT_MAX = 200;
+var LIMIT_MS = 30000; // LINE の準備と、1回の通信を打ち切るまで
+var SLOW_MS = 5000; // これより長く待つときは「もう少しお待ちください」に変える（仮）
+var SLOW_TEXT = 'もう少しお待ちください…';
 var DAYS = ['日', '月', '火', '水', '木', '金', '土'];
 var ANSWER = { yes: '出席', no: '欠席' }; // 受け口に送る値。画面にも同じ言葉を出す
 var ERRORS = {
@@ -106,15 +125,21 @@ var ERRORS = {
   comment: 'コメントは200字までです。',
   unknown: 'そのアンケートが見つかりません。画面を開き直してください。',
   student: '名簿の人を選び直してください。',
-  decided: 'この名前は、もう確認が済んでいます。'
+  decided: 'この名前は、もう確認が済んでいます。',
+  limit: '今日は使える回数を超えました。明日また開いてください。'
 };
 
-var view = 'loading';  // loading / home / loadFail / auth / notLecturer
+var view = 'loading';  // loading / home / loadFail / auth / notLecturer / limit
 var home = null;       // teacherHome の返り
 var tab = 'answer';    // answer / url / plan
 var plan = null;       // schedule の返り（参加予定の文）
 var sending = false;
-var message = null;    // { text, error }
+var message = null;    // { text, error, wait, hidden }。wait は待っている間の文、hidden は読み上げだけ（ボタンの中に同じ文が出ているとき）
+var pressed = '';      // 押したボタンの id。待っている間、そのボタンに印を出す
+var slow = false;      // SLOW_MS より長く待っている
+var slowTimer = 0;
+var ready = false;     // LINE の準備が済んだ
+var reloading = false; // タブを替えたときの読み直し。終わるまで、中身の代わりにカードの形を出す
 var form = { classId: '', date: '', comment: '' };
 var shown = null;      // 呼びかけの文を出している URL の k
 var editing = null;    // { k, comment }
@@ -124,9 +149,36 @@ var check = null;      // pendingPeople の返り（確認待ちの人と名簿�
 var picked = {};       // 確認待ちの人ごとに選んだ、名簿の人の ID
 var deciding = null;   // 登録か却下を確かめている人 { id, reject }
 
+
+function loadError(code) {
+  return ['auth', 'notLecturer', 'limit'].indexOf(code) >= 0 ? ERRORS[code] : '';
+}
+
 function quiet(f) { try { return f(); } catch (e) { return null; } }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function off() { return sending ? ' disabled' : ''; }
+
+function waitStart() {
+  clearTimeout(slowTimer);
+  slow = false;
+  slowTimer = setTimeout(function () { slow = true; render(); }, SLOW_MS);
+}
+function waitEnd() { clearTimeout(slowTimer); slow = false; reloading = false; }
+function loadingText() { return slow ? SLOW_TEXT : '読み込んでいます…'; }
+
+
+function skeletonCards() {
+  var card = '<div class="card"><div class="bar short"></div><div class="bar"></div><div class="pair"><div class="bar pill"></div><div class="bar pill"></div></div></div>';
+  return '<div class="skeleton" aria-hidden="true">' + card + card + '</div>';
+}
+
+
+function markPressed() {
+  var b = sending && !reloading && pressed && document.getElementById(pressed);
+  if (!b || b.dataset.tab) return; // タブは、中身のほうに出す
+  b.classList.add('busy');
+  b.innerHTML = '<span class="spin" aria-hidden="true"></span>' + (message && message.hidden ? (slow ? SLOW_TEXT : '読み込み中') : '送信中');
+}
 
 function addDays(date, n) { return new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
 function today() { return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); }
@@ -137,7 +189,7 @@ function dayLabel(date) {
 
 async function call(body) {
   var stop = new AbortController();
-  var timer = setTimeout(function () { stop.abort(); }, 30000);
+  var timer = setTimeout(function () { stop.abort(); }, LIMIT_MS);
   try {
     body.idToken = liff.getIDToken();
     var res = await fetch(CONFIG.apiUrl, {
@@ -156,7 +208,7 @@ async function call(body) {
 
 
 function waitingNotice() {
-  if (!home.waiting || (check && tab === 'url')) return '';
+  if (!home.waiting) return '';
   return '<p class="notice">名簿と合わない名前があります（' + home.waiting + '人）。<br><button type="button" class="link" id="go-check" data-do="goCheck"' + off() + '>名前を確かめる</button></p>';
 }
 
@@ -200,12 +252,12 @@ function checkHtml() {
 
 async function loadCheck() {
   if (sending) return;
-  tab = 'url';
   sending = true;
-  say('読み込んでいます…');
+  wait('読み込んでいます…', true);
   render();
   var res = await call({ action: 'pendingPeople' });
   sending = false;
+  waitEnd();
   message = null;
   if (res.ok) {
     res.students.sort(function (x, y) { return x.name.localeCompare(y.name, 'ja') || (x.id < y.id ? -1 : 1); });
@@ -213,7 +265,7 @@ async function loadCheck() {
     picked = {};
     deciding = null;
     home.waiting = res.people.length;
-  } else say(res.code === 'auth' || res.code === 'notLecturer' ? ERRORS[res.code] : '読み込めませんでした。もう一度ためしてください。', true);
+  } else say(loadError(res.code) || '読み込めませんでした。もう一度ためしてください。', true);
   render();
   if (res.ok) document.getElementById('check-title').scrollIntoView({ block: 'center' });
 }
@@ -245,11 +297,8 @@ async function decide(i) {
 }
 
 function answerHtml() {
-  var missing = waitingNotice();
-  if (home.missing.length) missing += '<p class="notice">出欠アンケートをまだ作っていないクラスがあります（' + home.missing.length +
-    '）。<br><button type="button" class="link" id="go-missing" data-do="goMissing"' + off() + '>クラスを見る</button></p>';
-  if (!home.lessons.length) return missing + '<p>答える授業がありません。</p>';
-  return missing + '<p class="hint">出席・欠席を押すと、その場で送信します。</p>' +
+  if (!home.lessons.length) return '<p>答える授業がありません。</p>';
+  return '<p class="hint">出席・欠席を押すと、その場で送信します。</p>' +
     home.lessons.map(function (l, i) {
       var open = l.state === 'open';
       var h = '<div class="card"><p class="when">' + dayLabel(l.date) + '</p><p class="class-name">' + esc(l.className) + '</p>';
@@ -330,13 +379,9 @@ function urlHtml() {
 }
 
 function planHtml() {
-  return (sending ? '' : waitingNotice()) + planBodyHtml();
-}
-
-function planBodyHtml() {
   if (!plan) {
-    return '<div class="state">' + (sending ? '<p>読み込んでいます…</p>' :
-      '<p>読み込めませんでした。</p><button type="button" class="btn" id="plan-retry" data-do="plan">もう一度</button>') + '</div>';
+    return sending ? '<p class="hint">' + loadingText() + '</p><div class="skeleton" aria-hidden="true"><div class="bar text"></div></div>' :
+      '<div class="state"><p>読み込めませんでした。</p><button type="button" class="btn" id="plan-retry" data-do="plan">もう一度</button></div>';
   }
   if (!plan.ready) return '<p>次の参加予定の文は、' + dayLabel(plan.next) + ' 午後4時のあとに、ここに出ます。</p>';
   var h = '<p class="hint">' + dayLabel(plan.deadline) + ' 午後4時に締め切った分です。</p>';
@@ -354,26 +399,31 @@ function planBodyHtml() {
 async function loadPlan() {
   if (sending) return;
   plan = null;
-  message = null;
   sending = true;
+  wait('読み込んでいます…', true);
   render();
   var res = await call({ action: 'schedule' });
   sending = false;
+  waitEnd();
+  message = null;
   if (res.ok) plan = res;
-  else if (res.code === 'auth' || res.code === 'notLecturer') say(ERRORS[res.code], true);
+  else if (loadError(res.code)) say(loadError(res.code), true);
   render();
 }
 
 
-async function refresh() {
+async function refresh(whole) {
   if (sending) return;
-  message = null;
   sending = true;
+  wait('読み込んでいます…', true);
+  reloading = !!whole;
   render();
   var res = await call({ action: 'teacherHome' });
   sending = false;
+  waitEnd();
+  message = null;
   if (res.ok) { home = res; stale = false; }
-  else say(res.code === 'auth' ? ERRORS.auth : '読み込めませんでした。もう一度ためしてください。', true);
+  else say(loadError(res.code) || '読み込めませんでした。もう一度ためしてください。', true);
   render();
 }
 
@@ -385,36 +435,38 @@ function homeHtml() {
   var h = tabs.length < 2 ? '' : '<div class="tabs">' + tabs.map(function (x) {
     return '<button type="button" id="tab-' + x[0] + '" data-tab="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '"' + off() + '>' + x[1] + '</button>';
   }).join('') + '</div>';
-  return '<p class="notice">出欠の確認のために使います。<br>金曜日の午後4時までに答えてください。</p>' + h + (tab === 'answer' ? answerHtml() : tab === 'plan' ? planHtml() : urlHtml());
+  return '<p class="notice">出欠の確認のために使います。</p>' + h + (reloading ? '<p class="hint">' + loadingText() + '</p>' + skeletonCards() : tab === 'answer' ? answerHtml() : tab === 'plan' ? planHtml() : urlHtml());
 }
 
 function render() {
   var focused = document.activeElement && document.activeElement.id;
   var status = document.getElementById('status');
-  status.className = message && message.error ? 'error' : '';
-  status.textContent = message ? message.text : '';
+  status.className = !message ? '' : message.error ? 'error' : message.hidden ? 'hidden' : '';
+  status.textContent = !message ? '' : message.wait && slow ? SLOW_TEXT : message.text;
 
   var app = document.getElementById('app');
   if (view === 'home') app.innerHTML = homeHtml();
-  else if (view === 'loading') app.innerHTML = '<div class="state"><p>読み込んでいます…</p></div>';
+  else if (view === 'loading') app.innerHTML = '<p class="notice">' + loadingText() + '</p><div class="skeleton" aria-hidden="true"><div class="tabs"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div><div class="hint"><div class="bar"></div></div></div>' + skeletonCards();
   else if (view === 'notLecturer') app.innerHTML = '<div class="state"><p>この画面は、講師・副担任・アシスタントが使います。使えないときはスタッフに連絡してください。</p></div>';
+  else if (view === 'limit') app.innerHTML = '<div class="state"><p>' + ERRORS.limit + '</p></div>';
   else app.innerHTML = '<div class="state"><p>' + (view === 'auth' ? 'LINE の確認ができませんでした。' : '読み込めませんでした。') +
     '</p><button type="button" class="btn" data-do="retry">もう一度</button></div>';
-  if (quiet(function () { return liff.isInClient(); })) {
-    app.insertAdjacentHTML('beforeend', '<button type="button" class="btn sub close" id="close" data-do="close"' + off() + '>画面を閉じる</button>');
-  }
+  markPressed();
   if (focused) { var el = document.getElementById(focused); if (el && !el.disabled) el.focus({ preventScroll: true }); }
 }
 
 function say(text, error) { message = { text: text, error: !!error }; }
 
+function wait(text, hidden) { message = { text: text, wait: true, hidden: !!hidden }; waitStart(); }
+
 
 async function send(body) {
   sending = true;
-  say('送信しています…');
+  wait('送信しています…');
   render();
   var res = await call(body);
   sending = false;
+  waitEnd();
   if (res.ok) return res;
   say(ERRORS[res.code] || ERRORS.error, true);
   return null;
@@ -493,20 +545,32 @@ async function copy(text, boxId) {
   render();
 }
 
+
+function prepare() {
+  var sdk = document.getElementById('sdk');
+  var work = window.liff ? Promise.resolve() : new Promise(function (ok, ng) { sdk.addEventListener('load', ok); sdk.addEventListener('error', ng); });
+  var limit = new Promise(function (ok, ng) { setTimeout(ng, LIMIT_MS); });
+  return Promise.race([work.then(function () { return liff.init({ liffId: CONFIG.liffId }); }), limit]);
+}
+
 async function load() {
   view = 'loading';
   message = null;
+  waitStart();
   render();
   try {
-    await liff.init({ liffId: CONFIG.liffId });
+    await prepare();
+    ready = true;
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
   } catch (e) {
+    waitEnd();
     view = 'loadFail';
     render();
     return;
   }
   var res = await call({ action: 'teacherHome' });
-  if (!res.ok) view = res.code === 'auth' || res.code === 'notLecturer' ? res.code : 'loadFail';
+  waitEnd();
+  if (!res.ok) view = loadError(res.code) ? res.code : 'loadFail';
   else {
     view = 'home';
     home = res;
@@ -518,11 +582,11 @@ async function load() {
 document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b || sending) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; message = null; if (tab === 'plan') loadPlan(); else if (stale) refresh(); else render(); return; }
+  pressed = b.id;
+  if (b.dataset.tab) { tab = b.dataset.tab; message = null; if (tab === 'plan') loadPlan(); else if (stale) refresh(true); else render(); return; }
   if (b.dataset.answer) { answer(Number(b.dataset.i), b.dataset.answer); return; }
   var k = b.dataset.k;
   switch (b.dataset.do) {
-    case 'close': quiet(function () { liff.closeWindow(); }); break;
     case 'create': create(); break;
     case 'show': shown = shown === k ? null : k; message = null; render(); break;
     case 'copy': copy(home.rounds.filter(function (r) { return r.k === k; })[0].message, 'msg'); break;
@@ -536,19 +600,19 @@ document.addEventListener('click', function (e) {
     case 'cancel': cancel(k, false); break;
     case 'remake': cancel(k, true); break;
     case 'refresh': refresh(); break;
-    case 'goMissing': tab = 'url'; message = null; render(); window.scrollTo(0, 0); break;
     case 'pick':
       form.classId = home.missing[Number(b.dataset.i)].classId;
       form.date = home.missing[Number(b.dataset.i)].date;
       message = null; render(); document.getElementById('class').scrollIntoView({ block: 'center' }); break;
     case 'goCheck': loadCheck(); break;
-    case 'closeCheck': check = deciding = null; message = null; if (stale) refresh(); else render(); break;
+    case 'closeCheck': check = deciding = null; message = null; if (stale) refresh(true); else render(); break;
     case 'accept': ask(Number(b.dataset.i), false); break;
     case 'askReject': ask(Number(b.dataset.i), true); break;
     case 'decide': decide(Number(b.dataset.i)); break;
     case 'stop': editing = confirming = deciding = null; message = null; render(); break;
     case 'retry':
       if (view === 'auth') { quiet(function () { if (!liff.isInClient()) liff.logout(); }); location.reload(); }
+      else if (!ready) location.reload(); // LINE の部品から読み直す
       else load();
       break;
   }

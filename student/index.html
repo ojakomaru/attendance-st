@@ -67,6 +67,21 @@ legend { font-weight: bold; padding: 0; }
 .state { text-align: center; padding: var(--space-6) 0; }
 .state h2 { font: 600 var(--text-l)/var(--leading-tight) var(--font-heading); color: var(--color-heading); }
 .btn { display: block; width: 100%; min-height: var(--tap-min); font: inherit; font-weight: bold; border-radius: var(--radius-pill); border: var(--border-w) solid var(--color-primary); background: var(--color-primary); color: var(--color-bg); }
+
+.spin { display: inline-block; width: 1em; height: 1em; margin-right: var(--space-2); border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -0.15em; animation: spin 0.8s linear infinite; }
+.bar { height: 1em; margin: 0.4em 0; background: var(--color-field); animation: pulse 1.4s ease-in-out infinite; }
+.bar.short { width: 40%; }
+.bar.pill { flex: 1; margin: 0; border-radius: var(--radius-pill); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: pulse 1.4s ease-in-out infinite; } }
+.skeleton .choices .bar { height: 64px; }
+.skeleton .who { display: flow-root; }
+.skeleton .who .bar.field { height: var(--tap-min); margin: 0; }
+.skeleton .hint .bar { margin: 0.8em 0; }
+.choice.yes.busy { background: var(--color-surface); color: var(--color-yes); border-color: var(--color-yes); }
+.choice.no.busy { background: var(--color-surface); color: var(--color-no); border-color: var(--color-no); }
+.choice.busy { font-size: var(--text-m); }
 </style>
 </head>
 <body>
@@ -89,6 +104,8 @@ var T = {
   deadline:  ['Please answer by Friday 4:00 PM.', '{金曜日|きんようび}の{午後|ごご}{4時|よじ}までに{答|こた}えてください。'],
   loading:   ['Loading…', '{読|よ}み{込|こ}んでいます…'],
   sending:   ['Sending…', '{送信|そうしん}しています…'],
+  busy:      ['Sending', '{送信中|そうしんちゅう}'],
+  slow:      ['Please wait a little longer…', 'もう{少|すこ}しお{待|ま}ちください…'],
   nameQ:     ['Your name', 'あなたの{名前|なまえ}'],
   nameHint:  ['Please use Katakana. Example: アンナ スミス. If you cannot, use the alphabet.', 'カタカナで{書|か}いてください。{例|れい}：アンナ スミス。むずかしいときは、アルファベットで{書|か}いてください。'],
   whoQ:      ['Who is answering?', 'だれの{答|こた}えですか'],
@@ -108,6 +125,7 @@ var T = {
   again:     ['Please enter your name again.', 'もう{一度|いちど}、{名前|なまえ}を{入|い}れてください。'],
   contact:   ['Please contact the staff.', 'スタッフに{連絡|れんらく}してください。'],
   failed:    ['Could not send. Please try again.', '{送信|そうしん}できませんでした。もう{一度|いちど}ためしてください。'],
+  limit:     ['We cannot take answers today. Please contact your teacher or the staff.', '{今日|きょう}は{受|う}け{付|つ}けを{止|と}めています。{先生|せんせい}かスタッフに{連絡|れんらく}してください。'],
   loadFail:  ['Could not load. Please try again.', '{読|よ}み{込|こ}めませんでした。もう{一度|いちど}ためしてください。'],
   retry:     ['Try again', 'もう{一度|いちど}'],
   closed:    ['Answers are closed.', '{締|し}め{切|き}りました'],
@@ -124,6 +142,7 @@ var STATES = ['closed', 'ended', 'cancelled', 'unknown'];
 var KEY = 'attendance_device';
 var LANG_KEY = 'attendance_lang';
 var SENT_KEY = 'attendance_sent';
+var SLOW_MS = 5000; // これより長く待つときは「もう少しお待ちください」に変える（仮）
 var API = (window.ATTENDANCE_CONFIG || {}).apiUrl;
 
 var view = 'loading';   // loading / form / loadFail / closed / ended / cancelled / unknown
@@ -137,6 +156,9 @@ var sentBy = {};        // この端末から送った答え（名前と授業�
 var sending = false;
 var message = null;     // { key, error, name, answer, k }。k があれば、その授業のカードの中に出す
 var lang = 0;
+var pressed = '';       // 押したボタンの id。送っている間、そのボタンに印を出す
+var slow = false;       // SLOW_MS より長く待っている
+var slowTimer = 0;
 
 function quiet(f) { try { return f(); } catch (e) { return null; } }
 
@@ -226,6 +248,29 @@ function dateLabel(date) {
 function needsName() { return adding || !people.length; }
 function off() { return sending ? ' disabled' : ''; }
 
+function waitStart() {
+  clearTimeout(slowTimer);
+  slow = false;
+  slowTimer = setTimeout(function () { slow = true; if (message && message.key === 'sending') message.key = 'slow'; render(); }, SLOW_MS);
+}
+function waitEnd() { clearTimeout(slowTimer); slow = false; }
+
+
+function loadingHtml() {
+  var known = quiet(function () { return localStorage.getItem(KEY); });
+  return '<p class="notice">' + t(slow ? 'slow' : 'loading') + '<br>&nbsp;</p><div class="skeleton" aria-hidden="true"><div class="who"><div class="bar short"></div>' +
+    (known ? '' : '<div class="hint"><div class="bar"></div><div class="bar"></div></div><div class="bar field"></div>') + '</div>' +
+    '<div class="card"><div class="bar short"></div><div class="bar"></div><div class="choices"><div class="bar pill"></div><div class="bar pill"></div></div></div></div>';
+}
+
+
+function markPressed() {
+  var b = sending && pressed && document.getElementById(pressed);
+  if (!b) return;
+  b.classList.add('busy');
+  b.innerHTML = '<span class="spin" aria-hidden="true"></span>' + t('busy');
+}
+
 function answerKey(name, k) { return k + '\n' + name; }
 
 function messageHtml() {
@@ -251,7 +296,7 @@ function cardHtml(round, i) {
   var sent = needsName() ? null : sentBy[answerKey(selected, round.k)];
   var mine = sent ? sent.a : '';
   h += '<div class="choices" role="group" aria-labelledby="class' + i + '">' + ['yes', 'no'].map(function (v) {
-    return '<button type="button" class="choice ' + v + '" data-answer="' + v + '" data-round="' + i + '" aria-pressed="' + (mine === v) + '"' +
+    return '<button type="button" id="a' + i + v + '" class="choice ' + v + '" data-answer="' + v + '" data-round="' + i + '" aria-pressed="' + (mine === v) + '"' +
       off() + '>' + t(v) + '</button>';
   }).join('') + '</div>';
   if (message && message.k === round.k) h += '<p class="result' + (message.error ? ' error' : '') + '" aria-hidden="true">' + messageHtml() + '</p>';
@@ -286,9 +331,10 @@ function render() {
 
   var app = document.getElementById('app');
   if (view === 'form') app.innerHTML = formHtml();
-  else if (view === 'loading') app.innerHTML = '<div class="state"><p>' + t('loading') + '</p></div>';
+  else if (view === 'loading') app.innerHTML = loadingHtml();
   else if (view === 'loadFail') app.innerHTML = '<div class="state"><p>' + t('loadFail') + '</p><button type="button" class="btn" data-do="retry">' + t('retry') + '</button></div>';
   else app.innerHTML = '<div class="state"><h2>' + t(view) + '</h2>' + (view === 'closed' ? sentHtml() + '<p>' + t('closedAsk') + '</p>' : '') + '</div>';
+  markPressed();
 }
 
 function say(key, error, extra) {
@@ -309,6 +355,7 @@ function refused(code, who, round) {
   if (code === 'contact') { adding = true; typed = ''; say('contact', true); return; } // 名簿にいない人・却下した名前
   if (code === 'tooMany') { say('contact', true, { k: round.k }); return; }
   if (code === 'name') { say('badName', true); return; }
+  if (code === 'limit') { say('limit', true, { k: round.k }); return; } // 1日の通信の上限
   say('failed', true, { k: round.k });
 }
 
@@ -320,6 +367,7 @@ async function send(choice, round) {
 
   sending = true;
   say('sending', false, { k: round.k });
+  waitStart();
   render();
 
   var res;
@@ -343,6 +391,7 @@ async function send(choice, round) {
     }
   }
   sending = false;
+  waitEnd();
   if (!res.ok) refused(res.code, who, round);
   render();
   if (!message.k) window.scrollTo(0, 0); // 名前の欄と案内は上にある
@@ -351,13 +400,15 @@ async function send(choice, round) {
 function token() { return new URLSearchParams(location.search).get('k') || ''; }
 
 async function load() {
+  if (!token()) { view = 'unknown'; render(); return; }
   view = 'loading';
   message = null;
+  waitStart();
   render();
-  if (!token()) { view = 'unknown'; render(); return; }
   device = await loadDevice();
   sentBy = loadSent();
   var res = await call({ action: 'roundInfo', k: token(), device: device });
+  waitEnd();
   if (!res.ok) view = 'loadFail';
   else if (res.state !== 'open') view = STATES.indexOf(res.state) >= 0 ? res.state : 'unknown';
   else {
@@ -372,6 +423,7 @@ async function load() {
 document.addEventListener('click', function (e) {
   var b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.answer && !sending) pressed = b.id;
   if (b.id === 'lang') { lang = 1 - lang; quiet(function () { localStorage.setItem(LANG_KEY, String(lang)); }); render(); }
   else if (b.dataset.answer) send(b.dataset.answer, rounds[Number(b.dataset.round)]);
   else if (b.dataset.do === 'back') { adding = false; typed = ''; message = null; selected = people.length === 1 ? people[0] : ''; render(); }
